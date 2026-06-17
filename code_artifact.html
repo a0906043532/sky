@@ -1,0 +1,1776 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎲 洛杉磯富翁之旅 L.A. Tour Tycoon | 互動桌遊官網 & 線上模擬器</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts Inter & Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans TC', 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1e1b4b 0%, #311042 50%, #4c0519 100%);
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(30, 27, 75, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #f97316;
+            border-radius: 4px;
+        }
+        /* Card Flip Animation */
+        .card-container {
+            perspective: 1000px;
+        }
+        .card-inner {
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+        }
+        .card-flipped {
+            transform: rotateY(180deg);
+        }
+        .card-front, .card-back {
+            backface-visibility: hidden;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        .card-back {
+            transform: rotateY(180deg);
+        }
+        /* Glowing neon borders */
+        .neon-border-orange {
+            box-shadow: 0 0 15px rgba(249, 115, 22, 0.6);
+        }
+        .neon-border-teal {
+            box-shadow: 0 0 15px rgba(20, 184, 166, 0.6);
+        }
+        .neon-text-pink {
+            text-shadow: 0 0 8px rgba(244, 63, 94, 0.8);
+        }
+        /* Dice Shake Animation */
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            10% { transform: translate(-1px, -2px) rotate(-1deg); }
+            20% { transform: translate(-3px, 0px) rotate(1deg); }
+            30% { transform: translate(0px, 2px) rotate(0deg); }
+            40% { transform: translate(1px, -1px) rotate(1deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            60% { transform: translate(-3px, 1px) rotate(0deg); }
+            70% { transform: translate(2px, 1px) rotate(-2deg); }
+            80% { transform: translate(-1px, -1px) rotate(1deg); }
+            90% { transform: translate(2px, 2px) rotate(0deg); }
+            100% { transform: translate(1px, -2px) rotate(-1deg); }
+        }
+        .shake-dice {
+            animation: shake 0.5s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-orange-500 selection:text-white">
+
+    <script>
+        // Web Audio Synthesizer for Game Sound Effects (Zero-dependency Retro Sound Synthesis)
+        class LASoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            }
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+            playTone(freq, type, duration, delay = 0) {
+                if (this.muted) return;
+                this.init();
+                setTimeout(() => {
+                    try {
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = type;
+                        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                        
+                        gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
+                        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                        
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start();
+                        osc.stop(this.ctx.currentTime + duration);
+                    } catch(e) { console.log(e); }
+                }, delay * 1000);
+            }
+            playClick() {
+                this.playTone(600, 'sine', 0.08);
+            }
+            playDiceRoll() {
+                for (let i = 0; i < 6; i++) {
+                    this.playTone(300 + i * 150, 'square', 0.06, i * 0.06);
+                }
+            }
+            playSuccess() {
+                this.playTone(523.25, 'triangle', 0.15, 0); // C5
+                this.playTone(659.25, 'triangle', 0.15, 0.1); // E5
+                this.playTone(783.99, 'triangle', 0.15, 0.2); // G5
+                this.playTone(1046.50, 'sine', 0.3, 0.3); // C6
+            }
+            playFail() {
+                this.playTone(392.00, 'sawtooth', 0.2, 0); // G4
+                this.playTone(349.23, 'sawtooth', 0.2, 0.15); // F4
+                this.playTone(293.66, 'sawtooth', 0.4, 0.3); // D4
+            }
+            playCardFlip() {
+                this.playTone(800, 'sine', 0.05, 0);
+                this.playTone(400, 'sine', 0.05, 0.05);
+            }
+        }
+        const sfx = new LASoundEngine();
+    </script>
+
+    <header class="sticky top-0 z-40 bg-indigo-950/90 backdrop-blur-md border-b border-orange-500/30 px-4 py-3 md:px-8 shadow-xl flex items-center justify-between transition-all duration-300">
+        <div class="flex items-center space-x-3">
+            <span class="text-3xl md:text-4xl">🎲</span>
+            <div>
+                <h1 class="text-xl md:text-2xl font-extrabold tracking-wider bg-gradient-to-r from-orange-400 via-pink-500 to-teal-400 bg-clip-text text-transparent">洛杉磯富翁之旅</h1>
+                <p class="text-xs text-slate-400 font-bold tracking-widest hidden sm:block">L.A. TRAVEL TYCOON INTERACTIVE</p>
+            </div>
+        </div>
+        <nav class="flex items-center space-x-2 md:space-x-4">
+            <a href="#rules-section" class="px-3 py-1.5 rounded-lg text-sm font-bold text-slate-300 hover:text-orange-400 hover:bg-slate-800/50 transition duration-200">遊戲企劃</a>
+            <a href="#card-drawer-section" class="px-3 py-1.5 rounded-lg text-sm font-bold text-slate-300 hover:text-orange-400 hover:bg-slate-800/50 transition duration-200">抽卡器</a>
+            <a href="#simulator-section" class="px-3 py-1.5 rounded-lg text-sm font-bold text-teal-400 border border-teal-500/40 hover:bg-teal-500/10 hover:border-teal-400 transition duration-200 px-4 shadow-md shadow-teal-900/20">線上模擬器</a>
+            <button onclick="toggleMuteState(this)" class="p-2 rounded-full bg-slate-800 text-orange-400 hover:bg-orange-500 hover:text-white transition duration-200" title="切換音效">
+                <i class="fas fa-volume-up text-lg" id="mute-icon"></i>
+            </button>
+        </nav>
+    </header>
+
+    <main class="flex-grow">
+        <section class="relative py-16 md:py-24 text-center px-4 overflow-hidden border-b border-indigo-500/20">
+            <div class="absolute inset-0 opacity-10 bg-[radial-gradient(#f97316_1px,transparent_1px)] [background-size:16px_16px] pointer-events-none"></div>
+            <div class="absolute -top-24 left-1/4 w-96 h-96 bg-orange-600/20 rounded-full blur-3xl pointer-events-none"></div>
+            <div class="absolute -bottom-24 right-1/4 w-96 h-96 bg-teal-600/20 rounded-full blur-3xl pointer-events-none"></div>
+            
+            <div class="max-w-4xl mx-auto relative z-10">
+                <span class="inline-block px-4 py-1.5 rounded-full bg-gradient-to-r from-orange-500 to-pink-600 text-xs font-bold tracking-widest text-white shadow-lg mb-6 uppercase">
+                    🌴 暑期強檔超神作桌遊 🌴
+                </span>
+                <h1 class="text-4xl sm:text-6xl md:text-7xl font-extrabold mb-6 tracking-tight leading-none text-white drop-shadow-lg">
+                    洛杉磯富翁之旅 <br>
+                    <span class="bg-gradient-to-r from-yellow-300 via-orange-400 to-pink-500 bg-clip-text text-transparent neon-text-pink">L.A. TRAVELER</span>
+                </h1>
+                <p class="text-lg md:text-2xl text-slate-300 max-w-2xl mx-auto mb-10 font-medium leading-relaxed">
+                    化身成踏上美國西岸熱切旅程的觀光客！踩點好萊塢星光大道、狂嗑 In-N-Out 漢堡，在 7 天的精采行程中賺取金錢、累積旅遊回憶與管理您的體力，爭奪最強旅神稱號！
+                </p>
+                <div class="flex flex-col sm:flex-row justify-center items-center gap-4">
+                    <a href="#simulator-section" onclick="sfx.playSuccess()" class="w-full sm:w-auto px-8 py-4 bg-gradient-to-r from-teal-500 to-emerald-500 text-slate-950 font-black rounded-xl text-lg shadow-lg hover:shadow-teal-500/20 hover:scale-105 active:scale-95 transition duration-200 flex items-center justify-center gap-2">
+                        <i class="fas fa-play"></i> 立即開始線上模擬器
+                    </a>
+                    <a href="#card-drawer-section" onclick="sfx.playClick()" class="w-full sm:w-auto px-8 py-4 bg-slate-800 border border-slate-600 text-white font-bold rounded-xl text-lg hover:bg-slate-700 hover:border-orange-500 transition duration-200 flex items-center justify-center gap-2">
+                        <i class="fas fa-hand-holding"></i> 事件隨機抽卡器
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <section id="rules-section" class="py-16 max-w-7xl mx-auto px-4">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl md:text-4xl font-extrabold bg-gradient-to-r from-orange-400 to-pink-500 bg-clip-text text-transparent">🎮 遊戲企劃大揭密</h2>
+                <p class="text-slate-400 mt-2 text-lg">細緻的遊戲規則與卡牌圖鑑系統</p>
+            </div>
+
+            <!-- Core Game Rules Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
+                <div class="bg-indigo-950/60 p-8 rounded-2xl border border-indigo-500/20 shadow-md">
+                    <div class="w-14 h-14 rounded-full bg-orange-500/20 flex items-center justify-center text-orange-400 text-2xl mb-6">
+                        <i class="fas fa-route"></i>
+                    </div>
+                    <h3 class="text-2xl font-bold mb-3 text-white">🗺 獨特地圖機制</h3>
+                    <p class="text-slate-300 leading-relaxed text-base">
+                        以「7天洛杉磯旅程」設計成一圈棋盤。<strong>一圈代表一天的行程</strong>，遊戲共進行 7 圈（象徵 7 天 6 夜旅遊）。每通過一次起點，象徵新的一天開始！
+                    </p>
+                </div>
+                <div class="bg-indigo-950/60 p-8 rounded-2xl border border-indigo-500/20 shadow-md">
+                    <div class="w-14 h-14 rounded-full bg-pink-500/20 flex items-center justify-center text-pink-400 text-2xl mb-6">
+                        <i class="fas fa-bolt"></i>
+                    </div>
+                    <h3 class="text-2xl font-bold mb-3 text-white">❤️ 嚴苛體力系統</h3>
+                    <p class="text-slate-300 leading-relaxed text-base">
+                        初始體力為 <strong>5 點</strong>。每回合移動會自動消耗 1 點。若體力耗盡，必須強制前往最近餐廳消費、休息一回合！在休息站若體力超過 5，還能獲得強大的<strong>「三骰衝刺」</strong>！
+                    </p>
+                </div>
+                <div class="bg-indigo-950/60 p-8 rounded-2xl border border-indigo-500/20 shadow-md">
+                    <div class="w-14 h-14 rounded-full bg-teal-500/20 flex items-center justify-center text-teal-400 text-2xl mb-6">
+                        <i class="fas fa-trophy"></i>
+                    </div>
+                    <h3 class="text-2xl font-bold mb-3 text-white">⭐ 終極勝利指標</h3>
+                    <p class="text-slate-300 leading-relaxed text-base">
+                        不只拼財力，更重視精神富足！勝負判定採計 <strong>💵 金錢 + ⭐ 回憶值 = 總分</strong>。唯有善用角色天賦、蒐集景點成就組合與合理使用道具，方能脫穎而出！
+                    </p>
+                </div>
+            </div>
+
+            <!-- Interactive Database Card Browser -->
+            <div class="bg-slate-900/80 p-6 md:p-8 rounded-2xl border border-orange-500/20 shadow-xl">
+                <h3 class="text-2xl md:text-3xl font-bold mb-6 text-white border-b border-slate-800 pb-4 flex items-center gap-2">
+                    <i class="fas fa-database text-orange-500"></i>
+                    洛杉磯卡牌與景點百科全書
+                </h3>
+                
+                <!-- Category Selectors -->
+                <div class="flex flex-wrap gap-2 mb-8">
+                    <button onclick="filterDB('all', this)" class="db-tab px-4 py-2 rounded-xl text-base font-bold bg-orange-500 text-slate-950 transition duration-200">全部內容</button>
+                    <button onclick="filterDB('attraction', this)" class="db-tab px-4 py-2 rounded-xl text-base font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition duration-200">🎬 景點格 (可購買)</button>
+                    <button onclick="filterDB('restaurant', this)" class="db-tab px-4 py-2 rounded-xl text-base font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition duration-200">🍔 餐廳與購物格</button>
+                    <button onclick="filterDB('item', this)" class="db-tab px-4 py-2 rounded-xl text-base font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition duration-200">🎒 旅遊道具卡</button>
+                    <button onclick="filterDB('event-good', this)" class="db-tab px-4 py-2 rounded-xl text-base font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition duration-200">☀️ 陽光好事件</button>
+                    <button onclick="filterDB('event-bad', this)" class="db-tab px-4 py-2 rounded-xl text-base font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition duration-200">💥 壞事警報卡</button>
+                    <button onclick="filterDB('event-special', this)" class="db-tab px-4 py-2 rounded-xl text-base font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition duration-200">🎬 特殊珍稀事件</button>
+                </div>
+
+                <!-- Database Listing Grid -->
+                <div id="db-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-h-[600px] overflow-y-auto pr-2">
+                    <!-- Dynamic generation via JS -->
+                </div>
+            </div>
+        </section>
+
+        <section id="card-drawer-section" class="py-16 bg-slate-950/60 border-y border-indigo-500/20">
+            <div class="max-w-4xl mx-auto px-4">
+                <div class="text-center mb-10">
+                    <span class="text-5xl">🎰</span>
+                    <h2 class="text-3xl md:text-4xl font-extrabold mt-2 text-white">洛杉磯隨機抽卡器</h2>
+                    <p class="text-slate-400 mt-2 text-base md:text-lg">高度模擬真實卡牌包！混合 40% 好事件、40% 壞事件與 20% 特殊事件</p>
+                </div>
+
+                <div class="flex flex-col md:flex-row items-center justify-center gap-12">
+                    <!-- Deck visuals -->
+                    <div class="relative w-64 h-96 cursor-pointer group" onclick="drawCardFromDeck()">
+                        <!-- Deck stacked layers effect -->
+                        <div class="absolute inset-0 bg-slate-800 rounded-2xl border border-slate-700 translate-x-3 translate-y-3 shadow-lg pointer-events-none"></div>
+                        <div class="absolute inset-0 bg-slate-900 rounded-2xl border border-indigo-500/20 translate-x-1.5 translate-y-1.5 shadow-lg pointer-events-none"></div>
+                        
+                        <!-- Top Active Card Container -->
+                        <div class="absolute inset-0 bg-gradient-to-br from-orange-500 via-pink-600 to-indigo-900 rounded-2xl p-6 flex flex-col justify-between items-center text-center shadow-2xl border-2 border-yellow-400 transition-transform duration-300 group-hover:-translate-y-2 group-active:translate-y-0">
+                            <div class="w-full flex justify-between text-yellow-300 text-sm font-black">
+                                <span>LA TOUR</span>
+                                <span>🎲</span>
+                            </div>
+                            <div class="my-auto flex flex-col items-center">
+                                <div class="w-20 h-20 rounded-full bg-slate-950/50 flex items-center justify-center text-4xl mb-4 text-yellow-300">
+                                    <i class="fas fa-layer-group"></i>
+                                </div>
+                                <h3 class="text-2xl font-black text-white tracking-widest leading-normal">洛杉磯事件牌庫</h3>
+                                <p class="text-xs text-yellow-200 mt-2 font-bold bg-black/30 px-3 py-1 rounded-full">點擊抽取一張</p>
+                            </div>
+                            <div class="text-xs text-orange-200 font-bold">LOS ANGELES BOARDGAME</div>
+                        </div>
+                    </div>
+
+                    <!-- Drawn Card Result (3D-like Flip Card) -->
+                    <div class="w-64 h-96 card-container">
+                        <div id="drawer-card-inner" class="w-full h-full card-inner relative">
+                            <!-- Card Front (Placeholder default) -->
+                            <div class="card-front bg-slate-900 rounded-2xl border-2 border-slate-800 p-6 flex flex-col justify-center items-center text-center">
+                                <span class="text-5xl mb-4 opacity-50">🃏</span>
+                                <p class="text-slate-400 font-bold text-base">等待您抽卡...</p>
+                                <p class="text-xs text-slate-500 mt-2">請點選左側牌組進行抽取</p>
+                            </div>
+                            <!-- Card Back (Actual Event Card Result) -->
+                            <div id="drawer-card-result" class="card-back rounded-2xl p-6 flex flex-col justify-between shadow-2xl border-4">
+                                <!-- Dynamic inside JS -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Last Draws log -->
+                <div class="mt-12 bg-slate-900/40 p-4 rounded-xl border border-slate-800">
+                    <h4 class="text-sm font-bold text-slate-400 mb-2 flex items-center gap-2">
+                        <i class="fas fa-history"></i> 最近抽卡歷史紀錄
+                    </h4>
+                    <div id="draw-history" class="flex flex-col gap-1 text-sm max-h-24 overflow-y-auto">
+                        <p class="text-slate-500 italic">目前尚未有抽牌紀錄...</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="simulator-section" class="py-16 px-4 max-w-7xl mx-auto">
+            <div class="text-center mb-8">
+                <span class="inline-block px-4 py-1 rounded-full bg-teal-500/20 text-teal-300 text-xs font-black tracking-widest mb-2 border border-teal-500/30">
+                    FULL VIRTUAL TABLETOP
+                </span>
+                <h2 class="text-3xl md:text-5xl font-black text-white">🎡 線上遊玩模擬器</h2>
+                <p class="text-slate-400 mt-2 text-base md:text-lg">支援 2 - 4 人同樂，可與電腦 AI 對戰！全盤自動事件判定與地圖移動機制</p>
+            </div>
+
+            <!-- Setup Dashboard -->
+            <div id="sim-setup-panel" class="bg-slate-900/90 rounded-2xl border border-teal-500/30 p-6 md:p-8 mb-10 max-w-3xl mx-auto shadow-2xl">
+                <h3 class="text-2xl font-bold mb-6 text-white text-center flex items-center justify-center gap-2">
+                    <i class="fas fa-sliders text-teal-400"></i> 設定你的旅遊局
+                </h3>
+                
+                <div class="space-y-6">
+                    <!-- Player count selection -->
+                    <div>
+                        <label class="block text-slate-300 font-bold mb-3 text-base">1. 選擇玩家人數：</label>
+                        <div class="grid grid-cols-3 gap-3">
+                            <button onclick="setPlayerCount(2, this)" class="p-3 bg-slate-800 border border-slate-700 rounded-xl text-base font-black hover:border-teal-500 transition duration-150">2 人</button>
+                            <button onclick="setPlayerCount(3, this)" class="p-3 bg-teal-500 text-slate-950 rounded-xl text-base font-black border-2 border-teal-400 transition duration-150 shadow-md">3 人 (預設)</button>
+                            <button onclick="setPlayerCount(4, this)" class="p-3 bg-slate-800 border border-slate-700 rounded-xl text-base font-black hover:border-teal-500 transition duration-150">4 人</button>
+                        </div>
+                    </div>
+
+                    <!-- Player character and controller config -->
+                    <div id="players-config-area" class="space-y-4">
+                        <!-- Filled by JS based on count -->
+                    </div>
+
+                    <!-- Start Game button -->
+                    <button onclick="startGame()" class="w-full py-4 bg-gradient-to-r from-orange-500 to-pink-600 text-white font-black rounded-xl text-xl shadow-lg hover:shadow-orange-500/20 hover:scale-[1.01] active:scale-[0.99] transition duration-200">
+                        🚀 開始環遊洛杉磯！
+                    </button>
+                </div>
+            </div>
+
+            <!-- Main Simulator Area (Initially hidden) -->
+            <div id="sim-main-panel" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-8">
+                
+                <!-- Left Section: Board Game Map (Cols 1-7) -->
+                <div class="lg:col-span-7 bg-slate-950/80 p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl flex flex-col justify-between">
+                    
+                    <!-- Map header -->
+                    <div class="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
+                        <div class="flex items-center gap-2">
+                            <span id="current-day-badge" class="px-3 py-1 bg-gradient-to-r from-orange-500 to-pink-500 text-slate-950 text-sm font-black rounded-full">Day 1</span>
+                            <span class="text-sm text-slate-400 font-semibold" id="sim-status-days">正在進行第 1 / 7 天旅程</span>
+                        </div>
+                        <div id="turn-indicator" class="text-sm font-bold text-teal-400">
+                            <!-- Filled dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- The 5x5 Grid Board (Clockwise path around border) -->
+                    <div class="grid grid-cols-5 gap-2 max-w-lg mx-auto w-full aspect-square bg-slate-900 p-2 rounded-xl relative mb-6">
+                        <!-- Grid cells index 0 to 15 clockwise boundary, center is inner stats -->
+                        
+                        <!-- Row 1 -->
+                        <div id="space-0" class="border border-slate-800 bg-emerald-950/60 p-1 flex flex-col justify-between rounded-lg relative overflow-hidden">
+                            <div class="text-[10px] bg-emerald-500 text-slate-950 font-black px-1 py-0.5 rounded text-center">起點 LAX</div>
+                            <div class="text-center text-lg my-1">✈️</div>
+                            <div id="tokens-space-0" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-1" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-pink-400">In-N-Out</div>
+                            <div class="text-center text-lg my-1">🍔</div>
+                            <div id="tokens-space-1" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-2" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-orange-400">星光大道</div>
+                            <div class="text-center text-lg my-1">🎬</div>
+                            <div id="tokens-space-2" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-3" class="border border-slate-800 bg-indigo-900/30 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-blue-400">購物 Ovation</div>
+                            <div class="text-center text-lg my-1">🛍</div>
+                            <div id="tokens-space-3" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-4" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-orange-400">聖塔莫尼卡</div>
+                            <div class="text-center text-lg my-1">🌴</div>
+                            <div id="tokens-space-4" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+
+                        <!-- Row 2 -->
+                        <div id="space-15" class="border border-slate-800 bg-red-950/60 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-red-400">LA大塞車</div>
+                            <div class="text-center text-lg my-1">🚗</div>
+                            <div id="tokens-space-15" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <!-- Center Spacers -->
+                        <div class="col-span-3 row-span-3 bg-slate-950 rounded-xl p-4 flex flex-col justify-center items-center text-center relative border border-slate-800 shadow-inner">
+                            <div id="center-board-content">
+                                <!-- Dynamic dice or announcements -->
+                                <div class="text-4xl mb-2">🎲</div>
+                                <h4 class="text-base font-black text-white">點擊右側進行回合</h4>
+                            </div>
+                        </div>
+                        <div id="space-5" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-pink-400">Eggslut</div>
+                            <div class="text-center text-lg my-1">🍔</div>
+                            <div id="tokens-space-5" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+
+                        <!-- Row 3 -->
+                        <div id="space-14" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-orange-400">環球影城</div>
+                            <div class="text-center text-lg my-1">🎢</div>
+                            <div id="tokens-space-14" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-6" class="border border-slate-800 bg-yellow-950/50 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-yellow-500">洛城事件</div>
+                            <div class="text-center text-lg my-1">⚡</div>
+                            <div id="tokens-space-6" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+
+                        <!-- Row 4 -->
+                        <div id="space-13" class="border border-slate-800 bg-yellow-950/50 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-yellow-500">洛城事件</div>
+                            <div class="text-center text-lg my-1">⚡</div>
+                            <div id="tokens-space-13" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-7" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-orange-400">比佛利山</div>
+                            <div class="text-center text-lg my-1">💅</div>
+                            <div id="tokens-space-7" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+
+                        <!-- Row 5 -->
+                        <div id="space-12" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-pink-400">韓式烤肉</div>
+                            <div class="text-center text-lg my-1">🍖</div>
+                            <div id="tokens-space-12" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-11" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-orange-400">迪士尼</div>
+                            <div class="text-center text-lg my-1">🏰</div>
+                            <div id="tokens-space-11" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-10" class="border border-slate-800 bg-indigo-900/30 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-blue-400">購物 Grove</div>
+                            <div class="text-center text-lg my-1">🛍</div>
+                            <div id="tokens-space-10" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-9" class="border border-slate-800 bg-slate-900 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-center font-bold text-orange-400">天文台</div>
+                            <div class="text-center text-lg my-1">🔭</div>
+                            <div id="tokens-space-9" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+                        <div id="space-8" class="border border-slate-800 bg-emerald-950/60 p-1 flex flex-col justify-between rounded-lg relative">
+                            <div class="text-[10px] text-emerald-400 text-center font-black">休息站</div>
+                            <div class="text-center text-lg my-1">🏖</div>
+                            <div id="tokens-space-8" class="flex flex-wrap justify-center gap-1 min-h-[16px]"></div>
+                        </div>
+
+                    </div>
+
+                    <!-- Combo and Info Bar -->
+                    <div class="bg-indigo-950/40 p-4 rounded-xl border border-indigo-500/10 text-xs md:text-sm">
+                        <span class="font-extrabold text-orange-400 block mb-1">💡 景點成就與組合加成提示：</span>
+                        <ul class="list-disc pl-4 text-slate-300 space-y-1">
+                            <li>🎬 <strong>好萊塢巡禮</strong>：星光大道 + 環球影城 + 華納 (模擬器以迪士尼代之) ➡️ ⭐ <strong>+100 回憶值</strong></li>
+                            <li>🌴 <strong>海灘假期</strong>：聖塔莫尼卡碼頭 + 其他海灘 (模擬器以格里斐斯代之) ➡️ ⭐ <strong>+50 回憶值</strong></li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Right Section: Player Controls & Status (Cols 8-12) -->
+                <div class="lg:col-span-5 flex flex-col gap-6">
+                    
+                    <!-- Player Dashboard (Status Cards) -->
+                    <div id="players-dashboard-area" class="space-y-4">
+                        <!-- Rendered by JS -->
+                    </div>
+
+                    <!-- Active Player Console -->
+                    <div id="sim-control-console" class="bg-indigo-950/90 p-6 rounded-2xl border-2 border-teal-500/40 shadow-2xl">
+                        <div id="active-player-header" class="mb-4">
+                            <!-- Filled dynamically -->
+                        </div>
+
+                        <!-- Actions Area -->
+                        <div id="sim-actions-area" class="space-y-4">
+                            <!-- Filled dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- Turn Log / Feed -->
+                    <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-800">
+                        <h4 class="text-sm font-bold text-slate-400 mb-2 flex items-center gap-2">
+                            <i class="fas fa-list-ul"></i> 旅遊日誌 (動態事件反饋)
+                        </h4>
+                        <div id="sim-log" class="flex flex-col gap-1.5 text-sm max-h-36 overflow-y-auto pr-2">
+                            <!-- Filled dynamically -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game End Modal Panel (Initially Hidden) -->
+            <div id="game-end-panel" class="hidden max-w-2xl mx-auto bg-gradient-to-b from-indigo-950 to-slate-900 border-4 border-yellow-400 p-8 rounded-3xl text-center shadow-2xl relative overflow-hidden">
+                <div class="absolute -top-12 -left-12 text-8xl opacity-10 pointer-events-none">✨</div>
+                <div class="absolute -bottom-12 -right-12 text-8xl opacity-10 pointer-events-none">🌴</div>
+                <h3 class="text-4xl md:text-5xl font-black text-yellow-300 mb-4 animate-bounce">✈️ 旅程圓滿結束！</h3>
+                <p class="text-slate-300 mb-6 text-lg font-bold">我們經歷了七天六夜的精彩洛杉磯假期！勝負揭曉：</p>
+                
+                <!-- Final Rankings -->
+                <div id="final-rankings-area" class="space-y-4 mb-8">
+                    <!-- Dynamic -->
+                </div>
+
+                <button onclick="restartSetup()" class="px-8 py-3 bg-gradient-to-r from-orange-500 to-pink-500 text-slate-950 font-black rounded-xl text-lg hover:scale-105 transition duration-150">
+                    🔄 再安排一趟旅行！
+                </button>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // Game Database Objects
+        const ATTRACTIONS_DB = [
+            { id: 'star', name: '好萊塢星光大道', category: 'attraction', memory: 30, cost: 400, rent: 100, emoji: '🎬', desc: '看手印與星形獎章，洛杉磯的流行文化象徵。' },
+            { id: 'universal', name: '環球影城', category: 'attraction', memory: 50, cost: 800, rent: 250, emoji: '🎢', desc: '置身於哈利波特、辛普森等經典電影場景。' },
+            { id: 'santa', name: '聖塔莫尼卡碼頭', category: 'attraction', memory: 40, cost: 600, rent: 180, emoji: '🌴', desc: '經典的海灘摩天輪，西岸 66 號公路終點。' },
+            { id: 'beverly', name: '比佛利山莊', category: 'attraction', memory: 35, cost: 550, rent: 150, emoji: '💅', desc: '豪宅林立與羅迪歐大道的頂級精品購物殿堂。' },
+            { id: 'griffith', name: '格里斐斯天文台', category: 'attraction', memory: 40, cost: 600, rent: 180, emoji: '🔭', desc: 'La La Land 聖地，俯瞰整座洛杉磯與 Hollywood 標誌。' },
+            { id: 'disney', name: '迪士尼樂園', category: 'attraction', memory: 80, cost: 1200, rent: 400, emoji: '🏰', desc: '世界上最快樂的地方！經典元祖級童話王國。' }
+        ];
+
+        const FOODS_SHOPPING_DB = [
+            { name: 'In-N-Out Burger', category: 'restaurant', cost: 150, energy: 2, emoji: '🍔', desc: '加州限定！必點隱藏菜單 Animal Style 漢堡。' },
+            { name: 'Eggslut', category: 'restaurant', cost: 200, energy: 2, emoji: '🥪', desc: '全美最強網紅蛋沙拉堡，口感綿密香氣四溢。' },
+            { name: '韓式烤肉', category: 'restaurant', cost: 300, energy: 3, emoji: '🍖', desc: 'K-Town 超豐盛經典烤肉，體力瞬間補滿！' },
+            { name: 'Ovation Hollywood', category: 'restaurant', cost: 0, energy: 0, emoji: '🛍', desc: '好萊塢心臟地帶，踩點順便大肆搜刮旅遊道具！' },
+            { name: 'The Grove', category: 'restaurant', cost: 0, energy: 0, emoji: '🛍', desc: '歐風露天市集與優雅輕軌火車，是道具卡大本營。' }
+        ];
+
+        const ITEM_CARDS_DB = [
+            { id: 'fastpass', name: '✈️ Fast Pass 快速通關', effect: '免支付門票費一次', desc: '無視超狂塞車，直搗樂園免收費！' },
+            { id: 'camera', name: '📸 網美相機', effect: '景點回憶值 +20', desc: '拍出洗版美照，回憶點數直接飆升！' },
+            { id: 'uber', name: '🚕 Uber 優惠券', effect: '可選擇額外前進2格', desc: '避開暴走大眾運輸，極速直達目的地。' },
+            { id: 'blogger', name: '🍔 美食部落客', effect: '下次進餐廳消費減半', desc: '寫文換業配，爽嗑頂級大餐打折！' },
+            { id: 'vip', name: '🎟 VIP 門票', effect: '過路費免除一次', desc: '尊貴不凡特權卡，在任何人地盤都能全身而退！' }
+        ];
+
+        const EVENTS_GOOD_DB = [
+            { name: '遇到電影拍攝', effect: '金錢 +200', emoji: '☀️' },
+            { name: '天氣超好', effect: '前進 1 格', emoji: '☀️' },
+            { name: '免費升級飯店', effect: '體力 +1', emoji: '☀️' },
+            { name: '爆紅打卡照', effect: '回憶值 +40', emoji: '☀️' },
+            { name: '美食優惠券', effect: '金錢 +150', emoji: '☀️' },
+            { name: '環球快速通關', effect: '額外前進 2 格', emoji: '☀️' },
+            { name: 'Uber折扣日', effect: '金錢 +100', emoji: '☀️' },
+            { name: '海灘放鬆時光', effect: '體力回滿 (5 點)', emoji: '☀️' },
+            { name: 'Outlet大特價', effect: '隨機獲得道具卡 1 張', emoji: '☀️' },
+            { name: '迪士尼煙火秀', effect: '回憶值 +60', emoji: '☀️' }
+        ];
+
+        const EVENTS_BAD_DB = [
+            { name: '洛杉磯大塞車', effect: '暫停一回合 (本回合失效)', emoji: '💥' },
+            { name: '買太多紀念品', effect: '金錢 -300', emoji: '💥' },
+            { name: '班機延誤', effect: '後退 2 格', emoji: '💥' },
+            { name: '手機沒電迷路', effect: '暫停一回合', emoji: '💥' },
+            { name: '曬傷太嚴重', effect: '體力 -2', emoji: '💥' },
+            { name: '餐廳大排長龍太貴', effect: '金錢 -200', emoji: '💥' },
+            { name: '違規停車罰單', effect: '金錢 -150', emoji: '💥' },
+            { name: '突然下傾盆大雨', effect: '回憶值 -20', emoji: '💥' },
+            { name: 'Outlet失控刷爆', effect: '金錢 -400', emoji: '💥' },
+            { name: '旅遊行程太累', effect: '下一回合不能使用三骰衝刺', emoji: '💥' }
+        ];
+
+        const EVENTS_SPECIAL_DB = [
+            { name: '客串電影演出', effect: '金錢 +300、回憶值 +50', emoji: '🎬' },
+            { name: '百萬網紅爆紅', effect: '回憶值 +80', emoji: '🎬' },
+            { name: 'NBA球星驚喜合照', effect: '回憶值 +100', emoji: '🎬' },
+            { name: '獲得VIP樂園資格', effect: '獲得 1 張免門票券 (VIP門票)', emoji: '🎬' },
+            { name: '悲劇行李遺失', effect: '金錢 -250、體力 -1', emoji: '🎬' },
+            { name: '奧斯卡入場券', effect: '回憶值 +120', emoji: '🎬' },
+            { name: '奢華直升機之旅', effect: '隨機移動至地圖上任一景點格', emoji: '🎬' },
+            { name: '與街頭藝人驚艷合作', effect: '金錢 +150、回憶值 +30', emoji: '🎬' },
+            { name: '造訪絕美秘密海灘', effect: '體力 +2、回憶值 +40', emoji: '🎬' },
+            { name: '拉斯維加斯大狂賭', effect: '擲骰判定：偶數得 $500，奇數賠 $300', emoji: '🎬' }
+        ];
+
+        const CHARACTERS_DB = [
+            { id: 'photographer', name: '📸 旅遊攝影師', skill: '景點回憶值額外 +10' },
+            { id: 'gourmet', name: '🍔 美食家', skill: '在餐廳恢復體力時額外 +1 體力' },
+            { id: 'shopaholic', name: '💸 購物狂', skill: '在購物格可抽 2 張道具卡，並從中挑選 1 張' },
+            { id: 'cinephile', name: '🎬 電影迷', skill: '購買電影類型景點(星光大道、環球)過路與購買費 8 折' }
+        ];
+    </script>
+
+    <script>
+        function filterDB(category, btnElement) {
+            sfx.playClick();
+            // Toggle active tab buttons
+            document.querySelectorAll('.db-tab').forEach(btn => {
+                btn.className = "db-tab px-4 py-2 rounded-xl text-base font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition duration-200";
+            });
+            btnElement.className = "db-tab px-4 py-2 rounded-xl text-base font-bold bg-orange-500 text-slate-950 transition duration-200";
+
+            const grid = document.getElementById('db-grid');
+            grid.innerHTML = '';
+            
+            let items = [];
+            if (category === 'all' || category === 'attraction') {
+                ATTRACTIONS_DB.forEach(a => items.push({ ...a, type: '景點 (可投資)' }));
+            }
+            if (category === 'all' || category === 'restaurant') {
+                FOODS_SHOPPING_DB.forEach(f => items.push({ ...f, type: f.emoji === '🛍' ? '購物點' : '美食餐廳', costText: f.cost > 0 ? `$${f.cost}` : '免費', bonusText: f.energy > 0 ? `+${f.energy} 體力` : '抽取道具卡' }));
+            }
+            if (category === 'all' || category === 'item') {
+                ITEM_CARDS_DB.forEach(i => items.push({ name: i.name, type: '旅遊道具卡', desc: i.desc, effect: i.effect, emoji: '🎒' }));
+            }
+            if (category === 'all' || category === 'event-good') {
+                EVENTS_GOOD_DB.forEach(e => items.push({ name: e.name, type: '陽光好事件 (40%)', effect: e.effect, emoji: e.emoji }));
+            }
+            if (category === 'all' || category === 'event-bad') {
+                EVENTS_BAD_DB.forEach(e => items.push({ name: e.name, type: '壞事警報卡 (40%)', effect: e.effect, emoji: e.emoji }));
+            }
+            if (category === 'all' || category === 'event-special') {
+                EVENTS_SPECIAL_DB.forEach(e => items.push({ name: e.name, type: '特殊罕見事件 (20%)', effect: e.effect, emoji: e.emoji }));
+            }
+
+            items.forEach(item => {
+                let borderClass = 'border-slate-800 bg-slate-900/60';
+                if (item.type.includes('景點')) borderClass = 'border-orange-500/30 bg-orange-950/20';
+                if (item.type.includes('好事件')) borderClass = 'border-amber-500/30 bg-amber-950/20';
+                if (item.type.includes('壞事')) borderClass = 'border-red-500/30 bg-red-950/20';
+                if (item.type.includes('特殊')) borderClass = 'border-yellow-500/30 bg-yellow-950/20';
+                if (item.type.includes('道具')) borderClass = 'border-blue-500/30 bg-blue-950/20';
+
+                let cardHTML = `
+                    <div class="p-5 rounded-2xl border ${borderClass} shadow-md hover:scale-[1.02] transition-transform duration-200">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold tracking-widest text-orange-400 uppercase">${item.type}</span>
+                            <span class="text-2xl">${item.emoji || '📦'}</span>
+                        </div>
+                        <h4 class="text-xl font-extrabold text-white mb-2">${item.name}</h4>
+                `;
+
+                if (item.cost !== undefined) {
+                    cardHTML += `<p class="text-sm text-yellow-300 font-bold mb-1">💵 購買/消費額：$${item.cost}</p>`;
+                }
+                if (item.memory !== undefined) {
+                    cardHTML += `<p class="text-sm text-pink-400 font-bold mb-1">⭐ 解鎖回憶：+${item.memory}</p>`;
+                }
+                if (item.rent !== undefined) {
+                    cardHTML += `<p class="text-sm text-red-400 font-bold mb-1">🎟 入場過路費：$${item.rent}</p>`;
+                }
+                if (item.bonusText) {
+                    cardHTML += `<p class="text-sm text-teal-400 font-bold mb-1">⚡ 效果：${item.bonusText}</p>`;
+                }
+                if (item.effect) {
+                    cardHTML += `<p class="text-sm text-teal-300 font-medium mb-1">⚡ 影響：${item.effect}</p>`;
+                }
+                if (item.desc) {
+                    cardHTML += `<p class="text-xs text-slate-400 mt-2 italic leading-relaxed border-t border-slate-800/60 pt-2">${item.desc}</p>`;
+                }
+
+                cardHTML += `</div>`;
+                grid.innerHTML += cardHTML;
+            });
+        }
+
+        // Initialize Database list on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            filterDB('all', document.querySelector('.db-tab'));
+            initMuteButton();
+        });
+
+        function initMuteButton() {
+            // Initially muted to comply with browser autoplay policies, click to turn on
+            sfx.muted = true;
+            const icon = document.getElementById('mute-icon');
+            icon.className = 'fas fa-volume-mute text-lg';
+        }
+
+        function toggleMuteState(btn) {
+            const isMuted = sfx.toggleMute();
+            const icon = document.getElementById('mute-icon');
+            if (isMuted) {
+                icon.className = 'fas fa-volume-mute text-lg';
+            } else {
+                icon.className = 'fas fa-volume-up text-lg';
+                sfx.playClick();
+            }
+        }
+    </script>
+
+    <script>
+        let drawHistoryList = [];
+
+        function drawCardFromDeck() {
+            sfx.playCardFlip();
+            const inner = document.getElementById('drawer-card-inner');
+            const resultDiv = document.getElementById('drawer-card-result');
+            
+            // Trigger 3D spin animation
+            inner.classList.add('card-flipped');
+
+            // Draw card based on weighted probabilities (40% good, 40% bad, 20% special)
+            const roll = Math.random();
+            let card = null;
+            let theme = {};
+
+            if (roll < 0.40) {
+                // Sun Event
+                card = EVENTS_GOOD_DB[Math.floor(Math.random() * EVENTS_GOOD_DB.length)];
+                theme = {
+                    title: '☀️ 陽光好事件',
+                    border: 'border-amber-400',
+                    bg: 'from-amber-500/80 via-orange-600/80 to-slate-900',
+                    text: 'text-amber-300'
+                };
+            } else if (roll < 0.80) {
+                // Bad Event
+                card = EVENTS_BAD_DB[Math.floor(Math.random() * EVENTS_BAD_DB.length)];
+                theme = {
+                    title: '💥 壞事警報卡',
+                    border: 'border-red-500',
+                    bg: 'from-red-600/80 via-rose-800/80 to-slate-900',
+                    text: 'text-rose-400'
+                };
+            } else {
+                // Special Event
+                card = EVENTS_SPECIAL_DB[Math.floor(Math.random() * EVENTS_SPECIAL_DB.length)];
+                theme = {
+                    title: '🎬 特殊珍稀事件',
+                    border: 'border-yellow-400',
+                    bg: 'from-yellow-500/80 via-purple-700/80 to-slate-900',
+                    text: 'text-yellow-300'
+                };
+            }
+
+            // Fill card content
+            resultDiv.className = `card-back rounded-2xl p-6 flex flex-col justify-between shadow-2xl border-4 ${theme.border} bg-gradient-to-b ${theme.bg}`;
+            resultDiv.innerHTML = `
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-black tracking-widest bg-black/40 px-2 py-0.5 rounded text-white uppercase">${theme.title}</span>
+                    <span class="text-3xl">${card.emoji}</span>
+                </div>
+                <div class="my-auto text-center">
+                    <h3 class="text-2xl font-black text-white mb-3 tracking-wide">${card.name}</h3>
+                    <p class="text-sm font-bold text-yellow-200 bg-black/30 p-3 rounded-xl border border-white/10 shadow-inner">
+                        ${card.effect}
+                    </p>
+                </div>
+                <div class="flex items-center justify-between text-xs text-white/60 font-medium">
+                    <span>LA Tour Card</span>
+                    <span>100% 隨機安全防偽</span>
+                </div>
+            `;
+
+            // Add history
+            const timeStamp = new Date().toLocaleTimeString();
+            drawHistoryList.unshift({
+                time: timeStamp,
+                name: card.name,
+                type: theme.title,
+                textColor: theme.text
+            });
+
+            // Limit to 4 history logs
+            if (drawHistoryList.length > 4) drawHistoryList.pop();
+
+            // Render History
+            const historyArea = document.getElementById('draw-history');
+            historyArea.innerHTML = drawHistoryList.map(h => `
+                <p class="text-slate-300">
+                    <span class="text-slate-500 font-bold">[${h.time}]</span> 抽中了 
+                    <span class="font-extrabold ${h.textColor}">${h.type} — ${h.name}</span>
+                </p>
+            `).join('');
+
+            // Reset shake or extra effects
+            setTimeout(() => {
+                sfx.playTone(1200, 'sine', 0.1);
+            }, 500);
+        }
+    </script>
+
+    <script>
+        // Game Simulator State
+        let gameActive = false;
+        let playerCount = 3;
+        let players = [];
+        let currentPlayerIndex = 0;
+        let currentDay = 1; // Lap count starts at 1, ends on day 7
+        let doubleSprintActive = false; // Is the "Three Dice Sprint" currently engaged?
+        let logFeed = [];
+        let skillAvailable = true; // "旅遊達人" skills are once per game, not valid in Lap 7
+        let skillsUsed = false;
+
+        // Space mapping (16 spaces clockwise)
+        const MAP_SPACES = [
+            { type: 'start', name: 'LAX機場起點', emoji: '✈️' },
+            { type: 'restaurant', name: 'In-N-Out Burger', cost: 150, energy: 2, emoji: '🍔' },
+            { type: 'attraction', attractionId: 'star', emoji: '🎬' },
+            { type: 'shopping', name: 'Ovation Hollywood', emoji: '🛍' },
+            { type: 'attraction', attractionId: 'santa', emoji: '🌴' },
+            { type: 'restaurant', name: 'Eggslut', cost: 200, energy: 2, emoji: '🥪' },
+            { type: 'event', name: '事件格', emoji: '⚡' },
+            { type: 'attraction', attractionId: 'beverly', emoji: '💅' },
+            { type: 'rest', name: '海灘休息站', emoji: '🏖' },
+            { type: 'attraction', attractionId: 'griffith', emoji: '🔭' },
+            { type: 'shopping', name: 'The Grove', emoji: '🛍' },
+            { type: 'attraction', attractionId: 'disney', emoji: '🏰' },
+            { type: 'restaurant', name: '韓式烤肉', cost: 300, energy: 3, emoji: '🍖' },
+            { type: 'event', name: '事件格', emoji: '⚡' },
+            { type: 'attraction', attractionId: 'universal', emoji: '🎢' },
+            { type: 'lost', name: '迷路路段', emoji: '🚗' }
+        ];
+
+        // Fill dynamic property info onto MAP_SPACES
+        MAP_SPACES.forEach(space => {
+            if (space.type === 'attraction') {
+                const data = ATTRACTIONS_DB.find(a => a.id === space.attractionId);
+                space.name = data.name;
+                space.cost = data.cost;
+                space.rent = data.rent;
+                space.memory = data.memory;
+                space.owner = null; // Unowned originally
+            }
+        });
+
+        // Initialize / Setup Game view
+        function setPlayerCount(count, btn) {
+            sfx.playClick();
+            playerCount = count;
+            
+            // Toggle active styling
+            document.querySelectorAll('#sim-setup-panel button[onclick^="setPlayerCount"]').forEach(b => {
+                b.className = "p-3 bg-slate-800 border border-slate-700 rounded-xl text-base font-black hover:border-teal-500 transition duration-150";
+            });
+            btn.className = "p-3 bg-teal-500 text-slate-950 rounded-xl text-base font-black border-2 border-teal-400 transition duration-150 shadow-md";
+
+            renderPlayersConfig();
+        }
+
+        function renderPlayersConfig() {
+            const container = document.getElementById('players-config-area');
+            container.innerHTML = `<label class="block text-slate-300 font-bold mb-2 text-base">2. 配置角色與操縱者：</label>`;
+
+            for (let i = 0; i < playerCount; i++) {
+                const characters = CHARACTERS_DB;
+                const charOptionsHTML = characters.map((c, idx) => `
+                    <option value="${c.id}" ${idx === i ? 'selected' : ''}>${c.name} (${c.skill})</option>
+                `).join('');
+
+                container.innerHTML += `
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center bg-slate-800/60 p-4 rounded-xl border border-slate-700">
+                        <div class="md:col-span-3 text-slate-200 font-black flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-orange-500/20 text-orange-400 text-xs flex items-center justify-center font-bold">${i+1}</span>
+                            玩家 ${i+1} 姓名:
+                        </div>
+                        <div class="md:col-span-3">
+                            <input type="text" id="p-name-${i}" value="${i === 0 ? '我 (觀光客)' : '旅伴 AI ' + i}" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm text-white font-bold focus:border-teal-500 focus:outline-none">
+                        </div>
+                        <div class="md:col-span-4">
+                            <select id="p-char-${i}" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm text-white font-bold focus:border-teal-500 focus:outline-none">
+                                ${charOptionsHTML}
+                            </select>
+                        </div>
+                        <div class="md:col-span-2">
+                            <select id="p-type-${i}" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm text-teal-400 font-bold focus:border-teal-500 focus:outline-none">
+                                <option value="human" ${i === 0 ? 'selected' : ''}>玩家手動</option>
+                                <option value="ai" ${i > 0 ? 'selected' : ''}>電腦AI</option>
+                            </select>
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // Initialize Config UI
+        window.addEventListener('load', () => {
+            renderPlayersConfig();
+        });
+    </script>
+
+    <script>
+        const TOKENS_PRESETS = ['📷', '🧳', '🎞', '👒'];
+
+        function startGame() {
+            sfx.playSuccess();
+            players = [];
+            logFeed = [];
+            currentPlayerIndex = 0;
+            currentDay = 1;
+            skillsUsed = false;
+
+            // Build active players list
+            for (let i = 0; i < playerCount; i++) {
+                const name = document.getElementById(`p-name-${i}`).value || `玩家 ${i+1}`;
+                const charId = document.getElementById(`p-char-${i}`).value;
+                const type = document.getElementById(`p-type-${i}`).value;
+                const charData = CHARACTERS_DB.find(c => c.id === charId);
+
+                players.push({
+                    id: i,
+                    name: name,
+                    character: charData,
+                    type: type,
+                    money: 3000,
+                    memory: 0,
+                    energy: 5,
+                    position: 0, // start
+                    laps: 0, // starts at 0, once pass start adds +1
+                    items: [], // Item cards inventory
+                    skipTurns: 0,
+                    token: TOKENS_PRESETS[i % TOKENS_PRESETS.length],
+                    threeDiceNext: false,
+                    noThreeDice: false,
+                    color: i === 0 ? 'teal' : i === 1 ? 'orange' : i === 2 ? 'pink' : 'purple'
+                });
+            }
+
+            // Reset Map Owners
+            MAP_SPACES.forEach(s => {
+                if (s.type === 'attraction') s.owner = null;
+            });
+
+            // Swap Setup Panel to Simulation Table
+            document.getElementById('sim-setup-panel').classList.add('hidden');
+            document.getElementById('sim-main-panel').classList.remove('hidden');
+
+            addLog("✈️ 旅程正式啟航！每一圈棋盤代表一天的瘋狂洛杉磯大冒險！");
+            updateUI();
+
+            // If first player is AI, trigger automatic play sequence
+            if (players[currentPlayerIndex].type === 'ai') {
+                setTimeout(triggerAITurn, 1200);
+            }
+        }
+
+        function restartSetup() {
+            sfx.playClick();
+            document.getElementById('game-end-panel').classList.add('hidden');
+            document.getElementById('sim-setup-panel').classList.remove('hidden');
+        }
+
+        function addLog(text) {
+            logFeed.unshift(`<span class="text-slate-400">[ Day ${currentDay} ]</span> ${text}`);
+            if (logFeed.length > 50) logFeed.pop();
+
+            const logDiv = document.getElementById('sim-log');
+            logDiv.innerHTML = logFeed.map(l => `<p class="border-b border-slate-800/40 pb-1">${l}</p>`).join('');
+            logDiv.scrollTop = 0;
+        }
+    </script>
+
+    <script>
+        function updateUI() {
+            // Render active day stats
+            document.getElementById('current-day-badge').innerText = `Day ${currentDay}`;
+            document.getElementById('sim-status-days').innerText = `正在進行第 ${currentDay} / 7 天旅程`;
+
+            // Clear all positions
+            for (let i = 0; i < 16; i++) {
+                document.getElementById(`tokens-space-${i}`).innerHTML = '';
+                // reset styling of space borders
+                const spaceEl = document.getElementById(`space-${i}`);
+                spaceEl.className = spaceEl.className.replace(/border-2|border-teal-500|border-orange-500|border-pink-500|border-purple-500/g, '').trim();
+                spaceEl.classList.add('border', 'border-slate-800');
+            }
+
+            // Draw player tokens on map and apply colors if owned
+            players.forEach((p, idx) => {
+                const cell = document.getElementById(`tokens-space-${p.position}`);
+                
+                // Set color outline
+                let borderClass = 'bg-slate-800';
+                if (p.color === 'teal') borderClass = 'bg-teal-500 text-slate-950';
+                if (p.color === 'orange') borderClass = 'bg-orange-500 text-slate-950';
+                if (p.color === 'pink') borderClass = 'bg-pink-500 text-slate-950';
+                if (p.color === 'purple') borderClass = 'bg-purple-600 text-white';
+
+                cell.innerHTML += `
+                    <span class="w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shadow-md ${borderClass}" title="${p.name}">
+                        ${p.token}
+                    </span>
+                `;
+            });
+
+            // Outline owned properties
+            MAP_SPACES.forEach((space, idx) => {
+                if (space.type === 'attraction' && space.owner !== null) {
+                    const cell = document.getElementById(`space-${idx}`);
+                    const owner = space.owner;
+                    cell.classList.remove('border-slate-800');
+                    
+                    if (owner.color === 'teal') cell.classList.add('border-2', 'border-teal-500');
+                    if (owner.color === 'orange') cell.classList.add('border-2', 'border-orange-500');
+                    if (owner.color === 'pink') cell.classList.add('border-2', 'border-pink-500');
+                    if (owner.color === 'purple') cell.classList.add('border-2', 'border-purple-500');
+                }
+            });
+
+            // Update Dashboards for stats
+            const dashboard = document.getElementById('players-dashboard-area');
+            dashboard.innerHTML = '';
+
+            players.forEach((p, idx) => {
+                const isActive = idx === currentPlayerIndex;
+                let activeBorder = isActive ? 'border-2 border-yellow-400 scale-[1.01] shadow-yellow-500/10' : 'border border-slate-800';
+                
+                let energyBars = '';
+                for (let e = 0; e < 5; e++) {
+                    energyBars += `<span class="h-2.5 w-4 rounded-sm ${e < p.energy ? 'bg-teal-400 shadow-sm shadow-teal-400/20' : 'bg-slate-700'}"></span>`;
+                }
+
+                dashboard.innerHTML += `
+                    <div class="bg-slate-900/90 rounded-xl p-4 flex flex-col justify-between transition-all duration-300 ${activeBorder}">
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xl">${p.token}</span>
+                                <h4 class="font-extrabold text-base text-white">${p.name}</h4>
+                                <span class="text-xs font-bold text-slate-400">(${p.character.name})</span>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <span class="text-xs font-black px-2 py-0.5 rounded ${p.type === 'human' ? 'bg-blue-500/20 text-blue-400' : 'bg-purple-500/20 text-purple-400'}">${p.type === 'human' ? '玩家' : '電腦 AI'}</span>
+                                ${p.skipTurns > 0 ? `<span class="text-xs font-black bg-red-500/20 text-red-400 px-2 py-0.5 rounded">塞車停賽中</span>` : ''}
+                            </div>
+                        </div>
+                        
+                        <div class="grid grid-cols-3 gap-2 text-center text-xs md:text-sm my-1.5">
+                            <div class="bg-indigo-950/40 p-1.5 rounded-lg border border-slate-800">
+                                <span class="text-slate-400 block text-[10px] font-bold">💵 資金</span>
+                                <span class="font-bold text-emerald-400">$${p.money}</span>
+                            </div>
+                            <div class="bg-indigo-950/40 p-1.5 rounded-lg border border-slate-800">
+                                <span class="text-slate-400 block text-[10px] font-bold">⭐ 回憶值</span>
+                                <span class="font-bold text-pink-400">${p.memory} pt</span>
+                            </div>
+                            <div class="bg-indigo-950/40 p-1.5 rounded-lg border border-slate-800">
+                                <span class="text-slate-400 block text-[10px] font-bold">💼 擁有道具</span>
+                                <span class="font-bold text-blue-400">${p.items.length} 張</span>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/50">
+                            <div class="flex items-center gap-1">
+                                <span class="text-xs font-bold text-slate-400 mr-1">體力:</span>
+                                <div class="flex gap-0.5">${energyBars}</div>
+                                ${p.threeDiceNext ? `<span class="text-xs font-black bg-amber-500 text-slate-950 px-1 py-0.5 rounded ml-2">🔋 爆發狀態</span>` : ''}
+                            </div>
+                            <div class="text-[11px] font-bold text-orange-400">
+                                已踩點: ${ATTRACTIONS_DB.filter(a => MAP_SPACES.find(s => s.attractionId === a.id && s.owner === p)).length} 個
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+
+            // Update Console for Current Active Player
+            const activePlayer = players[currentPlayerIndex];
+            const header = document.getElementById('active-player-header');
+            header.innerHTML = `
+                <div class="flex items-center gap-3">
+                    <span class="text-3xl">${activePlayer.token}</span>
+                    <div>
+                        <h3 class="text-xl font-black text-white">當前回合：${activePlayer.name}</h3>
+                        <p class="text-xs text-teal-400 font-bold">${activePlayer.character.name} — ${activePlayer.character.skill}</p>
+                    </div>
+                </div>
+            `;
+
+            renderConsoleActions();
+        }
+
+        // Render Action buttons for human or show loading/auto text for AI
+        function renderConsoleActions() {
+            const activePlayer = players[currentPlayerIndex];
+            const actionsArea = document.getElementById('sim-actions-area');
+            const centerBoard = document.getElementById('center-board-content');
+
+            if (activePlayer.type === 'ai') {
+                actionsArea.innerHTML = `
+                    <div class="p-4 bg-slate-900 rounded-xl border border-slate-800 text-center">
+                        <div class="animate-spin inline-block w-6 h-6 border-[3px] border-current border-t-transparent text-teal-400 rounded-full mb-2"></div>
+                        <p class="text-sm font-bold text-slate-300">電腦 AI 正在盤算旅遊策略...</p>
+                    </div>
+                `;
+                return;
+            }
+
+            // Normal Human Turn actions
+            let itemsHTML = '';
+            if (activePlayer.items.length > 0) {
+                itemsHTML = `
+                    <div class="bg-indigo-900/20 p-3 rounded-xl border border-indigo-500/20 mb-3">
+                        <label class="block text-xs font-bold text-indigo-300 mb-2">🎒 可選擇啟用背包中的道具卡：</label>
+                        <div class="grid grid-cols-1 gap-2">
+                            ${activePlayer.items.map((item, idx) => `
+                                <button onclick="useItemInSim(${idx})" class="w-full text-left bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg p-2 flex justify-between items-center text-xs transition duration-150">
+                                    <span class="font-extrabold text-white">${item.name}</span>
+                                    <span class="text-teal-300 font-semibold">${item.effect}</span>
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Guru Skills button (Only if user has won first lap and hasn't used yet, and not day 7)
+            let guruSkillHTML = '';
+            if (activePlayer.laps >= 1 && !skillsUsed && currentDay < 7) {
+                guruSkillHTML = `
+                    <div class="bg-yellow-500/10 p-3 rounded-xl border border-yellow-500/30 mb-3">
+                        <label class="block text-xs font-bold text-yellow-300 mb-1.5">🌟 旅遊達人特權技能 (整場限用一次)：</label>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button onclick="useGuruSkill('swap')" class="p-2 bg-slate-900 hover:bg-slate-800 rounded border border-yellow-500/40 text-xs font-extrabold text-yellow-300">🔁 交換位置</button>
+                            <button onclick="useGuruSkill('memory')" class="p-2 bg-slate-900 hover:bg-slate-800 rounded border border-yellow-500/40 text-xs font-extrabold text-yellow-300">⭐ 回憶大師</button>
+                            <button onclick="useGuruSkill('guide')" class="p-2 bg-slate-900 hover:bg-slate-800 rounded border border-yellow-500/40 text-xs font-extrabold text-yellow-300">🧭 導遊控制</button>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Normal Dice Action
+            let diceButtonLabel = "🎲 擲雙骰子前進";
+            let tripleBadge = "";
+            if (activePlayer.threeDiceNext && !activePlayer.noThreeDice) {
+                diceButtonLabel = "🔥 三骰衝刺爆發前進！";
+                tripleBadge = `<span class="bg-amber-400 text-slate-950 font-black px-2 py-0.5 rounded text-xs">三骰特權已啟用</span>`;
+            }
+
+            actionsArea.innerHTML = `
+                ${itemsHTML}
+                ${guruSkillHTML}
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs text-slate-400 font-bold">準備移動角色</span>
+                    ${tripleBadge}
+                </div>
+                <button onclick="rollAndMoveSim()" class="w-full py-4 bg-gradient-to-r from-teal-400 to-emerald-500 hover:scale-[1.01] active:scale-[0.99] transition text-slate-950 font-black rounded-xl text-lg flex items-center justify-center gap-2 shadow-lg shadow-teal-500/10">
+                    <i class="fas fa-dice"></i> ${diceButtonLabel}
+                </button>
+            `;
+        }
+    </script>
+
+    <script>
+        // Use standard retro synthesizer during actions
+        function rollAndMoveSim() {
+            const player = players[currentPlayerIndex];
+
+            // If skip turns active (for traffic)
+            if (player.skipTurns > 0) {
+                player.skipTurns--;
+                addLog(`🚗 ${player.name} 在洛杉磯大塞車中無法動彈，本回合直接結束。`);
+                nextTurnSim();
+                return;
+            }
+
+            sfx.playDiceRoll();
+
+            // Set Center Board visual
+            const centerBoard = document.getElementById('center-board-content');
+            centerBoard.innerHTML = `
+                <div class="flex gap-2 justify-center my-3 animate-bounce">
+                    <span class="w-12 h-12 rounded-xl bg-white text-slate-950 text-2xl font-extrabold flex items-center justify-center shadow-md border-2 border-orange-500 shake-dice">🎲</span>
+                    <span class="w-12 h-12 rounded-xl bg-white text-slate-950 text-2xl font-extrabold flex items-center justify-center shadow-md border-2 border-orange-500 shake-dice">🎲</span>
+                    ${player.threeDiceNext && !player.noThreeDice ? `<span class="w-12 h-12 rounded-xl bg-yellow-400 text-slate-950 text-2xl font-extrabold flex items-center justify-center shadow-md border-2 border-orange-500 shake-dice">⚡</span>` : ''}
+                </div>
+                <p class="text-xs text-slate-300 font-bold">瘋狂翻轉中...</p>
+            `;
+
+            setTimeout(() => {
+                let d1 = Math.floor(Math.random() * 6) + 1;
+                let d2 = Math.floor(Math.random() * 6) + 1;
+                let d3 = 0;
+                let totalSteps = d1 + d2;
+
+                if (player.threeDiceNext && !player.noThreeDice) {
+                    d3 = Math.floor(Math.random() * 6) + 1;
+                    totalSteps += d3;
+                    player.threeDiceNext = false; // Reset
+                    player.energy = 5; // Reset to 5 based on "體力重置回 5 點" rule
+                }
+
+                // If user activated Uber card in previously simulated state or chooses to
+                let extraStepsText = "";
+                if (player.uberDiscountActive) {
+                    totalSteps += 2;
+                    extraStepsText = " (啟用 Uber 額外前進 2 格)";
+                    player.uberDiscountActive = false;
+                }
+
+                // Deduct 1 energy per normal turn
+                player.energy = Math.max(0, player.energy - 1);
+
+                // Update center board with actual values
+                centerBoard.innerHTML = `
+                    <div class="flex gap-2 justify-center my-2">
+                        <span class="w-12 h-12 rounded-xl bg-slate-950 text-white text-2xl font-extrabold flex items-center justify-center border-2 border-teal-500">${d1}</span>
+                        <span class="w-12 h-12 rounded-xl bg-slate-950 text-white text-2xl font-extrabold flex items-center justify-center border-2 border-teal-500">${d2}</span>
+                        ${d3 > 0 ? `<span class="w-12 h-12 rounded-xl bg-yellow-400 text-slate-950 text-2xl font-extrabold flex items-center justify-center border-2 border-yellow-500">${d3}</span>` : ''}
+                    </div>
+                    <p class="text-sm font-black text-white">前進 ${totalSteps} 格！${extraStepsText}</p>
+                `;
+
+                movePlayer(player, totalSteps);
+            }, 800);
+        }
+
+        function movePlayer(player, steps) {
+            let initialPos = player.position;
+            let currentPos = initialPos;
+
+            // Sequential step simulation to make it feel responsive & clear
+            let currentStepCount = 0;
+            
+            function stepAnimation() {
+                if (currentStepCount < steps) {
+                    currentPos = (currentPos + 1) % 16;
+                    
+                    // If passed start, triggers lap bonus
+                    if (currentPos === 0) {
+                        player.laps++;
+                        player.money += 500;
+                        sfx.playTone(880, 'sine', 0.15); // bright chime sound
+                        addLog(`🎉 ${player.name} 通過了 LAX 機場起點！領取日津貼 💵 $500！`);
+                    }
+                    
+                    player.position = currentPos;
+                    updateUI();
+                    currentStepCount++;
+                    setTimeout(stepAnimation, 120);
+                } else {
+                    // Reached target grid, resolve action
+                    resolveLandEffect(player);
+                }
+            }
+
+            stepAnimation();
+        }
+    </script>
+
+    <script>
+        function resolveLandEffect(player) {
+            const space = MAP_SPACES[player.position];
+            addLog(`📍 ${player.name} 抵達了 【${space.name}】格。`);
+
+            // 1. Resolve energy depleted check first
+            if (player.energy <= 0) {
+                sfx.playFail();
+                addLog(`⚠️ 悲報！${player.name} 旅遊體力耗盡！必須強制前往最近餐廳休息消費。`);
+                
+                // Find nearest restaurant (indices 1, 5, 12)
+                const restaurantPositions = [1, 5, 12];
+                let nearest = restaurantPositions[0];
+                let minDist = 16;
+                restaurantPositions.forEach(p => {
+                    let dist = (p - player.position + 16) % 16;
+                    if (dist < minDist) {
+                        minDist = dist;
+                        nearest = p;
+                    }
+                });
+
+                player.position = nearest;
+                player.skipTurns = 1; // Forced rest 1 turn
+                
+                // Apply restaurant billing
+                const restSpace = MAP_SPACES[nearest];
+                let cost = restSpace.cost;
+                if (player.character.id === 'gourmet') {
+                    player.energy = 5; // +1 extra energy for gourmet
+                } else {
+                    player.energy = 3; // basic restore
+                }
+
+                player.money = Math.max(0, player.money - cost);
+                addLog(`🍖 被帶到了最近的餐廳 【${restSpace.name}】。扣除金錢 💵 $${cost}，體力恢復至 ${player.energy} 點。下回合將暫停休息。`);
+                updateUI();
+                
+                setTimeout(nextTurnSim, 2000);
+                return;
+            }
+
+            // 2. Resolve space specifics
+            switch (space.type) {
+                case 'start':
+                    addLog(`✈️ 機場悠閒候機，體力重整！`);
+                    nextTurnSim();
+                    break;
+
+                case 'restaurant':
+                    handleRestaurantLand(player, space);
+                    break;
+
+                case 'shopping':
+                    handleShoppingLand(player, space);
+                    break;
+
+                case 'event':
+                    handleEventLand(player);
+                    break;
+
+                case 'rest':
+                    handleRestLand(player);
+                    break;
+
+                case 'lost':
+                    player.skipTurns = 1;
+                    sfx.playFail();
+                    addLog(`🚗 完蛋！洛杉磯交通大打結，${player.name} 被困在路中央，下回合暫停行動一回合！`);
+                    nextTurnSim();
+                    break;
+
+                case 'attraction':
+                    handleAttractionLand(player, space);
+                    break;
+            }
+        }
+
+        function handleRestaurantLand(player, space) {
+            let cost = space.cost;
+            let energyRestore = space.energy;
+
+            // Character bonus check
+            if (player.character.id === 'gourmet') {
+                energyRestore += 1;
+            }
+
+            // Check if player has Blogger card (halves meal expense)
+            if (player.items.find(i => i.id === 'blogger')) {
+                cost = Math.floor(cost / 2);
+                // Remove blogger card
+                const idx = player.items.findIndex(i => i.id === 'blogger');
+                player.items.splice(idx, 1);
+                addLog(`🍔 使用了 【美食部落客】 道具卡，餐費直接減半！`);
+            }
+
+            player.money = Math.max(0, player.money - cost);
+            player.energy = Math.min(5, player.energy + energyRestore);
+            sfx.playTone(500, 'sine', 0.1);
+            addLog(`🍔 在 ${space.name} 大快朵頤！花費 💵 $${cost}，體力恢復了 ❤️ +${energyRestore} 點！`);
+            
+            nextTurnSim();
+        }
+
+        function handleShoppingLand(player, space) {
+            // Draw custom items
+            sfx.playSuccess();
+            const pullCount = player.character.id === 'shopaholic' ? 2 : 1;
+            let pulled = [];
+            for (let i = 0; i < pullCount; i++) {
+                pulled.push(ITEM_CARDS_DB[Math.floor(Math.random() * ITEM_CARDS_DB.length)]);
+            }
+
+            if (pullCount === 2) {
+                // Shopaholic choice logic - AI chooses first, human gets prompt or auto-given best
+                if (player.type === 'human') {
+                    // Let's offer a simple prompt choice
+                    const choice = confirm(`💸 【購物狂天賦觸發！】\n請選擇你要的道具：\n確定：[ ${pulled[0].name} ] — ${pulled[0].desc}\n取消：[ ${pulled[1].name} ] — ${pulled[1].desc}`);
+                    const selected = choice ? pulled[0] : pulled[1];
+                    player.items.push(selected);
+                    addLog(`💸 ${player.name} 觸發購物狂特權！從兩張卡中選擇了 【${selected.name}】！`);
+                } else {
+                    // AI takes first one
+                    player.items.push(pulled[0]);
+                    addLog(`💸 ${player.name} (AI) 觸發購物狂特權，精挑細選了 【${pulled[0].name}】！`);
+                }
+            } else {
+                player.items.push(pulled[0]);
+                addLog(`🛍 在 ${space.name} 購物，免費獲得旅遊道具卡：【${pulled[0].name}】！`);
+            }
+
+            nextTurnSim();
+        }
+
+        function handleRestLand(player) {
+            player.energy = Math.min(6, player.energy + 1); // allow 6 to trigger Three Dice
+            sfx.playTone(880, 'sine', 0.2);
+            addLog(`🏖 到達海灘休息站！體力 +1。`);
+
+            if (player.energy > 5) {
+                player.threeDiceNext = true;
+                addLog(`🔋 體力滿出來啦！下回合獲得「三骰衝刺」神威特權！`);
+            }
+            nextTurnSim();
+        }
+    </script>
+
+    <script>
+        function handleEventLand(player) {
+            // Pick event
+            const roll = Math.random();
+            let card = null;
+            let title = "";
+
+            if (roll < 0.40) {
+                card = EVENTS_GOOD_DB[Math.floor(Math.random() * EVENTS_GOOD_DB.length)];
+                title = "☀️ 陽光好事件";
+                resolveGoodEvent(player, card);
+            } else if (roll < 0.80) {
+                card = EVENTS_BAD_DB[Math.floor(Math.random() * EVENTS_BAD_DB.length)];
+                title = "💥 壞事警報卡";
+                resolveBadEvent(player, card);
+            } else {
+                card = EVENTS_SPECIAL_DB[Math.floor(Math.random() * EVENTS_SPECIAL_DB.length)];
+                title = "🎬 特殊珍稀事件";
+                resolveSpecialEvent(player, card);
+            }
+        }
+
+        function resolveGoodEvent(player, card) {
+            addLog(`✨ 觸發隨機事件：【${card.name}】 (${card.effect})`);
+
+            if (card.name === '遇到電影拍攝') player.money += 200;
+            if (card.name === '天氣超好') {
+                setTimeout(() => movePlayer(player, 1), 1000);
+                return; // movement handles turn progression
+            }
+            if (card.name === '免費升級飯店') player.energy = Math.min(5, player.energy + 1);
+            if (card.name === '爆紅打卡照') player.memory += 40;
+            if (card.name === '美食優惠券') player.money += 150;
+            if (card.name === '環球快速通關') {
+                setTimeout(() => movePlayer(player, 2), 1000);
+                return;
+            }
+            if (card.name === 'Uber折扣日') player.money += 100;
+            if (card.name === '海灘放鬆時光') player.energy = 5;
+            if (card.name === 'Outlet大特價') {
+                const randomItem = ITEM_CARDS_DB[Math.floor(Math.random() * ITEM_CARDS_DB.length)];
+                player.items.push(randomItem);
+            }
+            if (card.name === '迪士尼煙火秀') player.memory += 60;
+
+            sfx.playSuccess();
+            nextTurnSim();
+        }
+
+        function resolveBadEvent(player, card) {
+            addLog(`⚠️ 觸發隨機災難：【${card.name}】 (${card.effect})`);
+
+            if (card.name === '洛杉磯大塞車') player.skipTurns = 1;
+            if (card.name === '買太多紀念品') player.money = Math.max(0, player.money - 300);
+            if (card.name === '班機延誤') {
+                // move back 2 (simulate backwards)
+                player.position = (player.position - 2 + 16) % 16;
+                addLog(`✈️ 班機延誤！倒退 2 格。`);
+            }
+            if (card.name === '手機沒電迷路') player.skipTurns = 1;
+            if (card.name === '曬傷太嚴重') player.energy = Math.max(0, player.energy - 2);
+            if (card.name === '餐廳太貴') player.money = Math.max(0, player.money - 200);
+            if (card.name === '違規停車') player.money = Math.max(0, player.money - 150);
+            if (card.name === '突然下雨') player.memory = Math.max(0, player.memory - 20);
+            if (card.name === '購物失控') player.money = Math.max(0, player.money - 400);
+            if (card.name === '旅遊太累') player.noThreeDice = true;
+
+            sfx.playFail();
+            nextTurnSim();
+        }
+
+        function resolveSpecialEvent(player, card) {
+            addLog(`🔮 觸發神級特殊事件：【${card.name}】 (${card.effect})`);
+
+            if (card.name === '客串電影演出') {
+                player.money += 300;
+                player.memory += 50;
+            }
+            if (card.name === '網紅爆紅') player.memory += 80;
+            if (card.name === 'NBA球星合照') player.memory += 100;
+            if (card.name === '獲得VIP樂園資格') {
+                player.items.push(ITEM_CARDS_DB.find(i => i.id === 'vip'));
+            }
+            if (card.name === '悲劇行李遺失') {
+                player.money = Math.max(0, player.money - 250);
+                player.energy = Math.max(0, player.energy - 1);
+            }
+            if (card.name === '奧斯卡入場券') player.memory += 120;
+            if (card.name === '奢華直升機之旅') {
+                // teleport to random attraction
+                const attractions = [2, 4, 7, 9, 11, 14];
+                const dest = attractions[Math.floor(Math.random() * attractions.length)];
+                player.position = dest;
+                addLog(`🚁 搭乘直升機空降至 【${MAP_SPACES[dest].name}】！`);
+                setTimeout(() => resolveLandEffect(player), 1000);
+                return;
+            }
+            if (card.name === '與街頭藝人驚艷合作') {
+                player.money += 150;
+                player.memory += 30;
+            }
+            if (card.name === '造訪絕美秘密海灘') {
+                player.energy = Math.min(5, player.energy + 2);
+                player.memory += 40;
+            }
+            if (card.name === '拉斯維加斯大狂賭') {
+                const win = Math.random() > 0.5;
+                if (win) {
+                    player.money += 500;
+                    addLog(`🎰 手氣爆棚！獲得 💵 $500！`);
+                } else {
+                    player.money = Math.max(0, player.money - 300);
+                    addLog(`🎰 慘賠！損失 💵 $300！`);
+                }
+            }
+
+            sfx.playSuccess();
+            nextTurnSim();
+        }
+    </script>
+
+    <script>
+        function handleAttractionLand(player, space) {
+            // Check ownership
+            if (space.owner === null) {
+                // Unowned, prompt or let AI buy
+                let cost = space.cost;
+                
+                // Film Buff discount
+                if (player.character.id === 'cinephile' && (space.attractionId === 'star' || space.attractionId === 'universal')) {
+                    cost = Math.floor(cost * 0.8);
+                }
+
+                if (player.type === 'human') {
+                    const wantToBuy = confirm(`💰 【抵達景點】 ${space.name}\n購買此景點需要 💵 $${cost}，可提供 ⭐ +${space.memory} 回憶值。\n過路費為 $${space.rent}。\n\n你確定要購買嗎？`);
+                    if (wantToBuy) {
+                        buyProperty(player, space, cost);
+                    } else {
+                        addLog(`💸 ${player.name} 決定省錢，不購買 ${space.name}。`);
+                    }
+                    nextTurnSim();
+                } else {
+                    // AI logical purchase
+                    if (player.money >= cost + 400) { // Keep safety fund
+                        buyProperty(player, space, cost);
+                    } else {
+                        addLog(`🤖 AI ${player.name} 資金吃緊，婉拒投資 ${space.name}。`);
+                    }
+                    nextTurnSim();
+                }
+            } else if (space.owner === player) {
+                addLog(`🏠 這是自己的據點 【${space.name}】，放鬆充電！`);
+                nextTurnSim();
+            } else {
+                // Landed on another player's landmark - pay toll!
+                const owner = space.owner;
+                let toll = space.rent;
+
+                // Cinephile discount on other people's film zones
+                if (player.character.id === 'cinephile' && (space.attractionId === 'star' || space.attractionId === 'universal')) {
+                    toll = Math.floor(toll * 0.8);
+                }
+
+                // Check Item bypasses
+                let bypass = false;
+                if (player.items.find(i => i.id === 'vip' || i.id === 'fastpass')) {
+                    const itemIdx = player.items.findIndex(i => i.id === 'vip' || i.id === 'fastpass');
+                    player.items.splice(itemIdx, 1);
+                    bypass = true;
+                    addLog(`🎟 ${player.name} 使用了 VIP/快速通關 卡免除了這次過路費！`);
+                }
+
+                if (!bypass) {
+                    player.money = Math.max(0, player.money - toll);
+                    owner.money += toll;
+                    sfx.playFail();
+                    addLog(`💸 踏入 【${owner.name}】 的領地！支付過路門票費 $${toll} 給 ${owner.name}。`);
+                }
+
+                nextTurnSim();
+            }
+        }
+
+        function buyProperty(player, space, cost) {
+            player.money -= cost;
+            space.owner = player;
+            player.memory += space.memory;
+            
+            // Photographer memory bonus
+            if (player.character.id === 'photographer') {
+                player.memory += 10;
+                addLog(`📸 攝影大師捕捉絕佳鏡頭！額外獲得 ⭐ +10 回憶！`);
+            }
+
+            sfx.playSuccess();
+            addLog(`🏠 ${player.name} 成功購買了 【${space.name}】！資產增加，獲得回憶值 ⭐ +${space.memory} pt！`);
+            
+            // Check Combo Achievements
+            checkCombos(player);
+            updateUI();
+        }
+
+        function checkCombos(player) {
+            // Combo Hollywood (Star, Universal, WB -> represented here by Disney)
+            const starOwned = MAP_SPACES[2].owner === player;
+            const uniOwned = MAP_SPACES[14].owner === player;
+            const disneyOwned = MAP_SPACES[11].owner === player;
+            const santaOwned = MAP_SPACES[4].owner === player;
+            const griffithOwned = MAP_SPACES[9].owner === player;
+
+            if (starOwned && uniOwned && disneyOwned && !player.comboHollywood) {
+                player.comboHollywood = true;
+                player.memory += 100;
+                addLog(`🌟 達成成就！【好萊塢巡禮】組合達成！回憶值瘋狂 ⭐ +100！`);
+            }
+
+            if (santaOwned && griffithOwned && !player.comboBeach) {
+                player.comboBeach = true;
+                player.memory += 50;
+                addLog(`🏖 達成成就！【海灘假期】組合達成！回憶值額外 ⭐ +50！`);
+            }
+        }
+    </script>
+
+    <script>
+        function useItemInSim(index) {
+            sfx.playClick();
+            const player = players[currentPlayerIndex];
+            const item = player.items[index];
+
+            if (item.id === 'camera') {
+                player.memory += 20;
+                player.items.splice(index, 1);
+                addLog(`📸 啟用了 網美相機 道具，留下唯美回憶點數，回憶點額外 ⭐ +20！`);
+            } else if (item.id === 'uber') {
+                player.uberDiscountActive = true;
+                player.items.splice(index, 1);
+                addLog(`🚕 啟用了 Uber 優惠券，下一次擲骰移動將額外狂飆 2 格！`);
+            } else {
+                alert("此道具為被動觸發卡（例如抵達景點或餐廳時自動消耗），當前不需手動啟用。");
+                return;
+            }
+
+            updateUI();
+        }
+
+        function useGuruSkill(type) {
+            sfx.playClick();
+            const p = players[currentPlayerIndex];
+            skillsUsed = true;
+
+            if (type === 'swap') {
+                // Swap position with next player
+                const otherIdx = (currentPlayerIndex + 1) % playerCount;
+                const other = players[otherIdx];
+                const temp = p.position;
+                p.position = other.position;
+                other.position = temp;
+                addLog(`🔁 達人特權：【交換位置】！${p.name} 與 ${other.name} 位置瞬間乾坤大挪移！`);
+            } else if (type === 'memory') {
+                p.memory += 100;
+                addLog(`⭐ 達人特權：【回憶大師】！旅遊內力大增，回憶值 ⭐ +100！`);
+            } else if (type === 'guide') {
+                const targetIdx = (currentPlayerIndex + 1) % playerCount;
+                const target = players[targetIdx];
+                target.money = Math.max(0, target.money - 500);
+                p.money += 500;
+                addLog(`🧭 達人特權：【導遊服務】！強制向下一位玩家 ${target.name} 收取指導費 💵 $500！`);
+            }
+
+            updateUI();
+        }
+
+        function nextTurnSim() {
+            // Reset "No Three Dice" state
+            players[currentPlayerIndex].noThreeDice = false;
+
+            // Increment current player index
+            currentPlayerIndex = (currentPlayerIndex + 1) % playerCount;
+
+            // Day progression calculation
+            // If we loop back to Player 0, day moves forward
+            if (currentPlayerIndex === 0) {
+                currentDay++;
+                if (currentDay > 7) {
+                    endGameSim();
+                    return;
+                }
+            }
+
+            updateUI();
+
+            // Trigger AI automatic loop delay
+            if (players[currentPlayerIndex].type === 'ai') {
+                setTimeout(triggerAITurn, 1500);
+            }
+        }
+
+        function triggerAITurn() {
+            if (!gameActive && currentDay > 7) return;
+            const ai = players[currentPlayerIndex];
+
+            // AI simple usage logic of active cards
+            if (ai.items.find(i => i.id === 'camera')) {
+                const camIdx = ai.items.findIndex(i => i.id === 'camera');
+                ai.memory += 20;
+                ai.items.splice(camIdx, 1);
+                addLog(`📸 AI ${ai.name} 默默掏出 網美相機 進行街拍，回憶值 ⭐ +20。`);
+                updateUI();
+            }
+
+            rollAndMoveSim();
+        }
+
+        function endGameSim() {
+            sfx.playSuccess();
+            gameActive = false;
+
+            // Swap Sim table with Game End Dashboard
+            document.getElementById('sim-main-panel').classList.add('hidden');
+            document.getElementById('game-end-panel').classList.remove('hidden');
+
+            // Calculate final scores
+            // Score = Cash + Memory Point
+            const results = players.map(p => {
+                const finalScore = p.money + p.memory;
+                return {
+                    name: p.name,
+                    token: p.token,
+                    money: p.money,
+                    memory: p.memory,
+                    total: finalScore
+                };
+            }).sort((a, b) => b.total - a.total);
+
+            const rankingsDiv = document.getElementById('final-rankings-area');
+            rankingsDiv.innerHTML = results.map((r, index) => {
+                let badge = `${index + 1} 👑`;
+                let medalClass = 'bg-yellow-500/20 text-yellow-300 border-yellow-400';
+                if (index === 1) medalClass = 'bg-slate-300/20 text-slate-300 border-slate-400';
+                if (index === 2) medalClass = 'bg-orange-700/20 text-orange-400 border-orange-600';
+                if (index > 2) medalClass = 'bg-slate-800/20 text-slate-400 border-slate-800';
+
+                return `
+                    <div class="flex flex-col md:flex-row items-center justify-between p-4 rounded-2xl border-2 ${medalClass} gap-4">
+                        <div class="flex items-center gap-3">
+                            <span class="text-2xl font-black">${badge}</span>
+                            <span class="text-3xl">${r.token}</span>
+                            <div class="text-left">
+                                <h4 class="text-xl font-extrabold">${r.name}</h4>
+                                <span class="text-xs text-slate-400">現金: $${r.money} | 回憶: ${r.memory} pt</span>
+                            </div>
+                        </div>
+                        <div class="text-2xl font-black">
+                            總得分: <span class="text-yellow-400 font-black">${r.total} 分</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+    </script>
+
+    <footer class="bg-indigo-950 border-t border-orange-500/20 py-8 text-center text-slate-400 text-sm mt-16">
+        <div class="max-w-7xl mx-auto px-4">
+            <p class="mb-2 font-bold text-slate-300">🎲 《洛杉磯富翁之旅》 玩家推廣暨企劃介紹網站</p>
+            <p class="text-xs text-slate-500">本網站之企劃內容與商標權歸屬桌遊開發團隊所有。網頁所有功能音效均透過 Web Audio 實時合成合成，無外部依賴。</p>
+            <p class="text-xs text-slate-600 mt-4">&copy; 2026 Los Angeles Tour Tycoon Game Planner. All Rights Reserved. 繁體中文高保真極致版</p>
+        </div>
+    </footer>
+
+</body>
+</html>
